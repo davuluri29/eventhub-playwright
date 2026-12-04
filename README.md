@@ -25,3 +25,8 @@
 - [ ] `test.only` observed (1 test ran)
 - [ ] `.only` removed
 - [ ] Full suite: 2 passed
+
+## Assignments
+| No. | Topic | Test file |
+| --- | --- | --- |
+| 1 | EventHub login page smoke tests | tests/assignment01-login.spec.ts |
