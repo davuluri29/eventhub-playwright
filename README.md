@@ -33,3 +33,4 @@
 | 2 | Config, page fixture and browser context | tests/assignment02-config-context.spec.ts |
 | 3 | Events page locators | tests/assignment03-events-locators.spec.ts |
 Assignment 3 needs EH_EMAIL and EH_PASSWORD in a local .env file.
+| 4 | Two bookings matched by reference | tests/assignment04-bookings.spec.ts |
