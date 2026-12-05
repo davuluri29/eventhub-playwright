@@ -72,7 +72,7 @@ test('two bookings are reconciled by booking reference', async ({ page }) => {
   expect(second.title).not.toBe(first.title);
   expect(second.tickets).toBe('2');
 
-  console.log(first, second);
+//  console.log(first, second);
   await page.getByTestId('nav-bookings').click();
  // await page.pause(); // temporary
    // Check each card, found by booking reference only
