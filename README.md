@@ -34,3 +34,4 @@
 | 3 | Events page locators | tests/assignment03-events-locators.spec.ts |
 Assignment 3 needs EH_EMAIL and EH_PASSWORD in a local .env file.
 | 4 | Two bookings matched by reference | tests/assignment04-bookings.spec.ts |
+| 5 | Mocked events catalog | tests/assignment05-mock-events.spec.ts |
