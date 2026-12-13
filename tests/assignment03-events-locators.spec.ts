@@ -11,8 +11,11 @@ test('filter events, open the matching card and compare the list', async ({ page
   await page.getByRole('textbox', { name: 'Password' }).fill(userPassword);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page).not.toHaveURL(/\/login/);
-  await page.getByTestId('nav-events').click();
+  await page.getByText('Browse Events', { exact: false }).first().click();
+  await expect(page).not.toHaveURL(/\/login/);
+  await page.getByText(/Browse Events/).first().click();
   await expect(page.getByRole('heading', { name: 'Upcoming Events' })).toBeVisible();
+  
 
   // 2. Filter
   const search = page.getByPlaceholder(/Search events/);
