@@ -2,24 +2,24 @@
 import { test, expect, Page } from '@playwright/test';
 
 const customer = { name: 'Test User', email: 'test.user@example.com', phone: '9999999999' };
-
+type Booking = { title: string; reference: string; tickets: string; total: string; email: string };
 // reads the value shown next to a label on the confirmation panel
 function valueOf(page: Page, label: string) {
   return page.getByText(label, { exact: true }).locator('xpath=following-sibling::*[1]');
 }
-async function checkDetails(
-  page: Page,
-  booking: { title: string; reference: string; tickets: string; total: string; email: string }
-) {
+async function checkDetails(page: Page, booking: Booking, other: Booking) {
   const card = page.getByTestId('booking-card').filter({ hasText: booking.reference });
   await card.getByRole('button', { name: 'View Details' }).click();
 
-  await expect(page).toHaveURL(/\/bookings\/\d+$/);                         // numeric booking id
+  await expect(page).toHaveURL(/\/bookings\/\d+$/);
   await expect(page.getByText(booking.reference, { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(booking.title);
   await expect(page.getByText(booking.email, { exact: true })).toBeVisible();
   await expect(valueOf(page, 'Tickets')).toHaveText(booking.tickets);
   await expect(valueOf(page, 'Total Paid')).toHaveText(booking.total);
+
+  // No mix-up: the other booking's reference must not appear on this page
+  await expect(page.getByRole('main')).not.toContainText(other.reference);
 }
 async function createBooking(
   page: Page, search: string, category: string, city: string, eventName: string, quantity: number
@@ -87,11 +87,10 @@ test('two bookings are reconciled by booking reference', async ({ page }) => {
     await expect(card.getByText(booking.total, { exact: true })).toBeVisible();
   }
   // First booking detail
-  await checkDetails(page, first);
-
-  // Second booking detail
+  await checkDetails(page, first, second);
+// Second booking detail
   await page.getByTestId('nav-bookings').click();
-  await checkDetails(page, second);
+  await checkDetails(page, second, first);
 
   // No mix-up: the first reference must not be on the second booking's page
   await expect(page.getByText(first.reference)).toHaveCount(0);
