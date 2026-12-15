@@ -1,16 +1,11 @@
 import { test, expect, Page } from '@playwright/test';
-
-type Booking = Record<string, any>;
-
-function valueOf(page: Page, label: string) {
-  return page.getByText(label, { exact: true }).locator('xpath=following-sibling::*[1]');
-}
+import { ApiBooking } from './support/types';
+import { login, money, valueOf } from './support/helpers';
 
 const PATCH = { bookingRef: 'PATCH-0001', title: 'Patched Event Title', quantity: 3, totalPrice: '3300' };
-const money = (n: string | number) => `$${Number(n).toLocaleString('en-US')}`;
 
 // changes only these four things; id, email and everything else stay as the server sent them
-function applyPatch(b: Booking): Booking {
+function applyPatch(b: ApiBooking): ApiBooking {
   return {
     ...b,
     bookingRef: PATCH.bookingRef,
@@ -20,21 +15,27 @@ function applyPatch(b: Booking): Booking {
   };
 }
 
-async function installBookingPatches(page: Page) {
-  const state: { original?: Booking; patched?: Booking } = {};
+interface PatchState {
+  original?: ApiBooking;
+  patched?: ApiBooking;
+}
+
+async function installBookingPatches(page: Page): Promise<PatchState> {
+  const state: PatchState = {};
 
   // LIST: let the real request go out, then change exactly one record in the reply
   await page.route(/\/api\/bookings(\?.*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     const response = await route.fetch();
-    const body = await response.json();
-    const list: Booking[] = body.data;
+    const body = (await response.json()) as { data: ApiBooking[] };
+    const list = body.data;
 
     // first time: patch the first record; later requests: patch the SAME booking id
     const index = state.original ? list.findIndex((b) => b.id === state.original!.id) : 0;
-    if (index >= 0 && list[index]) {
-      state.original ??= list[index];
-      state.patched = applyPatch(list[index]);
+    const target = list[index];
+    if (index >= 0 && target) {
+      state.original ??= target;
+      state.patched = applyPatch(target);
       list[index] = state.patched;
     }
     await route.fulfill({ response, json: body });
@@ -47,7 +48,7 @@ async function installBookingPatches(page: Page) {
     if (!state.patched || id !== state.patched.id) return route.continue();
 
     const response = await route.fetch();
-    const body = await response.json();
+    const body = (await response.json()) as { data: ApiBooking };
     body.data = applyPatch(body.data);
     await route.fulfill({ response, json: body });
   });
@@ -56,17 +57,8 @@ async function installBookingPatches(page: Page) {
 }
 
 test('one booking is patched in transit', async ({ page }) => {
-  const userEmail = process.env.EH_EMAIL;
-  const userPassword = process.env.EH_PASSWORD;
-  if (!userEmail || !userPassword) throw new Error('Set EH_EMAIL and EH_PASSWORD in .env');
-
   // 1. Sign in
-  await page.goto('/login');
-  await page.getByRole('textbox', { name: 'Email' }).fill(userEmail);
-  await page.getByRole('textbox', { name: 'Password' }).fill(userPassword);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page).not.toHaveURL(/\/login/);
-  await expect(page.getByTestId('nav-bookings')).toBeVisible();
+  await login(page);
 
   // 2. Install the patches BEFORE opening My Bookings
   const state = await installBookingPatches(page);
@@ -79,6 +71,7 @@ test('one booking is patched in transit', async ({ page }) => {
 
   if (!state.patched || !state.original) throw new Error('No booking was patched. Create a booking first.');
   const patched = state.patched;
+  const original = state.original;
 
   // 4. Find the patched card by its reference only
   const patchedCard = cards.filter({ hasText: PATCH.bookingRef });
@@ -93,7 +86,7 @@ test('one booking is patched in transit', async ({ page }) => {
   await expect(otherCards.first()).not.toContainText(PATCH.title);
   await expect(cards.filter({ hasText: PATCH.title })).toHaveCount(1);
 
-    // 6. Open the detail page of the patched booking
+  // 6. Open the detail page of the patched booking
   await patchedCard.getByText('View Details').click();
   await expect(page).toHaveURL(new RegExp(`/bookings/${patched.id}$`));
 
@@ -106,7 +99,7 @@ test('one booking is patched in transit', async ({ page }) => {
   const detailTotalText = (await detailTotal.textContent())!.trim();
 
   // 8. Things we did NOT patch stay as the server sent them
-  await expect(page.getByText(state.original.customerEmail)).toBeVisible();
+  await expect(page.getByText(original.customerEmail)).toBeVisible();
 
   // 9. Go back to My Bookings and compare with the detail page
   await page.getByTestId('nav-bookings').click();
