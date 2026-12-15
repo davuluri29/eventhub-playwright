@@ -36,3 +36,4 @@ Assignment 3 needs EH_EMAIL and EH_PASSWORD in a local .env file.
 | 4 | Two bookings matched by reference | tests/assignment04-bookings.spec.ts |
 | 5 | Mocked events catalog | tests/assignment05-mock-events.spec.ts |
 | 6 | Patch one booking in transit | tests/assignment06-patch-booking.spec.ts |  
+| 7 | API booking, UI check and cancel | tests/assignment07-api-booking.spec.ts |
