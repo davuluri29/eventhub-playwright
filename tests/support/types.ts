@@ -35,3 +35,20 @@ export interface ApiEvent extends EventSummary {
   totalSeats: number;
   availableSeats: number;
 }
+// a fake event for Assignment 5: everything the real API sends, plus the extra fields
+export interface MockEvent extends ApiEvent {
+  description: string;
+  venue: string;
+  eventDate: string;
+  imageUrl: string;
+  isStatic: boolean;
+  userId: null;
+  createdAt: string;
+  updatedAt: string;
+}
+// what an event card shows in the list, read once and compared later
+export interface EventCardInfo {
+  title: string;
+  price: string;
+  seats: number;
+}
