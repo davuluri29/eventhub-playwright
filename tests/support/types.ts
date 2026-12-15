@@ -30,3 +30,8 @@ export interface BookingRecord {
   total: string;
   email: string;
 }
+// an event as the API returns it, with the seat counts
+export interface ApiEvent extends EventSummary {
+  totalSeats: number;
+  availableSeats: number;
+}

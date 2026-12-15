@@ -1,20 +1,16 @@
 import 'dotenv/config';
-import { test, expect, Page, APIRequestContext } from '@playwright/test';
+import { test, expect, APIRequestContext } from '@playwright/test';
+import { ApiBooking, ApiEvent } from './support/types';
+import { API, money, requireEnv, valueOf } from './support/helpers';
 
-type Booking = Record<string, any>;
-
-// the trailing slash matters: with it, 'bookings' becomes .../api/bookings
-const API = 'https://api.eventhub.rahulshettyacademy.com/api/';
 const QUANTITY = 2;
 const CUSTOMER = { customerName: 'Test User', customerEmail: 'test.user@example.com', customerPhone: '9999999999' };
-const money = (n: number) => `$${n.toLocaleString('en-US')}`;
-
-function valueOf(page: Page, label: string) {
-  return page.getByText(label, { exact: true }).locator('xpath=following-sibling::*[1]');
-}
 
 // Looks a booking up by its reference. Tries a few URLs and keeps the first one that returns it.
-async function lookupByReference(api: APIRequestContext, ref: string) {
+async function lookupByReference(
+  api: APIRequestContext,
+  ref: string
+): Promise<{ booking: ApiBooking | undefined; via: string }> {
   const candidates = [
     `bookings/ref/${ref}`,
     `bookings/reference/${ref}`,
@@ -23,10 +19,10 @@ async function lookupByReference(api: APIRequestContext, ref: string) {
     'bookings?page=1&limit=100',
   ];
   for (const path of candidates) {
-    const res = await api.get(path);
+    const res = await api.get(path, { maxRetries: 3 });
     if (!res.ok()) continue;
-    const body = await res.json().catch(() => ({}));
-    const items: Booking[] = Array.isArray(body.data) ? body.data : body.data ? [body.data] : [];
+    const body = (await res.json().catch(() => ({}))) as { data?: ApiBooking | ApiBooking[] };
+    const items = Array.isArray(body.data) ? body.data : body.data ? [body.data] : [];
     const booking = items.find((b) => b.bookingRef === ref);
     if (booking) return { booking, via: path };
   }
@@ -34,15 +30,15 @@ async function lookupByReference(api: APIRequestContext, ref: string) {
 }
 
 test('API booking shows in the UI, then is cancelled', async ({ page, playwright }) => {
-  const userEmail = process.env.EH_EMAIL;
-  const userPassword = process.env.EH_PASSWORD;
-  if (!userEmail || !userPassword) throw new Error('Set EH_EMAIL and EH_PASSWORD in .env');
+  test.setTimeout(60_000); // an API plus UI flow needs more than the 30 s default
 
   // 1. API session: log in, keep the token
   const loginApi = await playwright.request.newContext({ baseURL: API });
-  const loginRes = await loginApi.post('auth/login', { data: { email: userEmail, password: userPassword } });
+  const loginRes = await loginApi.post('auth/login', {
+    data: { email: requireEnv('EH_EMAIL'), password: requireEnv('EH_PASSWORD') },
+  });
   expect(loginRes.ok()).toBeTruthy();
-  const token: string = (await loginRes.json()).token;
+  const token = ((await loginRes.json()) as { token: string }).token;
   expect(token).toBeTruthy();
   await loginApi.dispose();
 
@@ -51,21 +47,24 @@ test('API booking shows in the UI, then is cancelled', async ({ page, playwright
     extraHTTPHeaders: { Authorization: `Bearer ${token}` },
   });
 
-  let booking: Booking | undefined;
+  let booking: ApiBooking | undefined;
   let cancelled = false;
 
   try {
-    // 2. Pick a live event with at least 2 seats (nothing hard-coded)
+    // 2. Pick a live event at run time: the one with the most free seats (at least 2)
     const eventsRes = await api.get('events?limit=50');
     expect(eventsRes.ok()).toBeTruthy();
-    const events: Booking[] = (await eventsRes.json()).data;
-    const event = events.find((e) => e.availableSeats >= 2);
+    const events = ((await eventsRes.json()) as { data: ApiEvent[] }).data;
+    const event = events
+      .filter((e) => e.availableSeats >= 2)
+      .sort((a, b) => b.availableSeats - a.availableSeats)[0];
     if (!event) throw new Error('No event with at least 2 available seats');
+
     const chosen = {
       id: event.id,
-      title: event.title as string,
-      category: event.category as string,
-      city: event.city as string,
+      title: event.title,
+      category: event.category,
+      city: event.city,
       price: Number(event.price),
     };
     const expectedTotal = chosen.price * QUANTITY;
@@ -76,7 +75,7 @@ test('API booking shows in the UI, then is cancelled', async ({ page, playwright
       data: { eventId: chosen.id, quantity: QUANTITY, ...CUSTOMER },
     });
     expect(createRes.status()).toBe(201);
-    booking = (await createRes.json()).data as Booking;
+    booking = ((await createRes.json()) as { data: ApiBooking }).data;
 
     // 4. Id and reference come back, and the numbers are right
     expect(booking.id).toBeTruthy();
@@ -119,9 +118,9 @@ test('API booking shows in the UI, then is cancelled', async ({ page, playwright
     await expect(page.getByText(stored.customerEmail)).toBeVisible();
 
     // 9. Cancel through the API with the stored id
-    const deleteRes = await api.delete(`bookings/${stored.id}`);
+    const deleteRes = await api.delete(`bookings/${stored.id}`, { maxRetries: 3 });
     expect(deleteRes.ok()).toBeTruthy();
-    expect((await deleteRes.json()).success).toBe(true);
+    expect(((await deleteRes.json()) as { success: boolean }).success).toBe(true);
     cancelled = true;
 
     // 10. Look it up again: it must be gone (or clearly cancelled)
@@ -129,18 +128,21 @@ test('API booking shows in the UI, then is cancelled', async ({ page, playwright
     console.log('After cancel, lookup says:', after.via, after.booking?.status);
     if (after.booking) expect(after.booking.status).toBe('cancelled');
 
-    // 11. My Bookings no longer shows the reference
-    await page.getByTestId('nav-bookings').click();
+          // 11. My Bookings no longer shows the reference.
+    // A fresh page load always asks the server for the list, so we wait for that reply.
     const [listResponse] = await Promise.all([
       page.waitForResponse((r) => /\/api\/bookings\?/.test(r.url()) && r.request().method() === 'GET'),
-      page.reload(),
+      page.goto('/bookings'),
     ]);
     expect(listResponse.ok()).toBeTruthy();
+    const listed = ((await listResponse.json()) as { data: ApiBooking[] }).data;
+    expect(listed.map((b) => b.bookingRef)).not.toContain(stored.bookingRef);
     await expect(page.getByRole('heading', { name: 'My Bookings' })).toBeVisible();
     await expect(page.getByTestId('booking-card').filter({ hasText: stored.bookingRef })).toHaveCount(0);
+  
   } finally {
     // safety net: do not leave a booking behind if the test failed midway
-    if (booking && !cancelled) await api.delete(`bookings/${booking.id}`).catch(() => {});
+    if (booking && !cancelled) await api.delete(`bookings/${booking.id}`, { maxRetries: 3 }).catch(() => {});
     // 12. Dispose the API session
     await api.dispose();
   }

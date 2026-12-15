@@ -21,7 +21,7 @@ export async function login(page: Page): Promise<void> {
   await expect(page).not.toHaveURL(/\/login/);
   await expect(page.getByTestId('nav-bookings')).toBeVisible();
 }
-const API = 'https://api.eventhub.rahulshettyacademy.com/api/';
+export const API = 'https://api.eventhub.rahulshettyacademy.com/api/';
 
 // cancels a booking through the API, using the token the app already saved after login
 export async function cancelBookingByReference(page: Page, reference: string): Promise<void> {
