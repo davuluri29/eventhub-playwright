@@ -1,66 +1,39 @@
-
 import { test, expect, Page } from '@playwright/test';
+import { BookingRecord, Customer } from './support/types';
+import { EventsPage } from './pages/EventsPage';
+import { BookingFormPage } from './pages/BookingFormPage';
+import { BookingsPage } from './pages/BookingsPage';
+import { login, cancelBookingByReference } from './support/helpers';
+const customer: Customer = { name: 'Test User', email: 'test.user@example.com', phone: '9999999999' };
+const created: string[] = [];
 
-const customer = { name: 'Test User', email: 'test.user@example.com', phone: '9999999999' };
-type Booking = { title: string; reference: string; tickets: string; total: string; email: string };
-// reads the value shown next to a label on the confirmation panel
-function valueOf(page: Page, label: string) {
-  return page.getByText(label, { exact: true }).locator('xpath=following-sibling::*[1]');
-}
-async function checkDetails(page: Page, booking: Booking, other: Booking) {
-  const card = page.getByTestId('booking-card').filter({ hasText: booking.reference });
-  await card.getByRole('button', { name: 'View Details' }).click();
-
-  await expect(page).toHaveURL(/\/bookings\/\d+$/);
-  await expect(page.getByText(booking.reference, { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(booking.title);
-  await expect(page.getByText(booking.email, { exact: true })).toBeVisible();
-  await expect(valueOf(page, 'Tickets')).toHaveText(booking.tickets);
-  await expect(valueOf(page, 'Total Paid')).toHaveText(booking.total);
-
-  // No mix-up: the other booking's reference must not appear on this page
-  await expect(page.getByRole('main')).not.toContainText(other.reference);
-}
 async function createBooking(
   page: Page, search: string, category: string, city: string, eventName: string, quantity: number
-) {
-  await page.getByTestId('nav-events').click();
-  await page.getByPlaceholder(/Search events/).fill(search);
-  await page.getByRole('combobox').first().selectOption(category);
-  await page.getByRole('combobox').nth(1).selectOption(city);
+): Promise<BookingRecord> {
+  const events = new EventsPage(page);
+  const form = new BookingFormPage(page);
 
-  const card = page.getByTestId('event-card').filter({ hasText: eventName });
-  await expect(card).toHaveCount(1);
-  await card.getByTestId('book-now-btn').click();
+  await events.open();
+  await events.filter(search, category, city);
+  await events.bookEvent(eventName);
 
-  for (let i = 1; i < quantity; i++) {
-    await page.getByRole('button', { name: '+' }).click();
-  }
-  await page.getByRole('textbox', { name: 'Full Name*' }).fill(customer.name);
-  await page.getByTestId('customer-email').fill(customer.email);
-  await page.getByRole('textbox', { name: 'Phone Number*' }).fill(customer.phone);
-  await page.getByRole('button', { name: 'Confirm Booking' }).click();
-  await expect(page.getByText(/Booking Confirmed/)).toBeVisible();
-
-  return {
-    title: (await page.getByRole('heading', { level: 1 }).innerText()).trim(),
-    reference: (await valueOf(page, 'Booking Ref').innerText()).trim(),
-    tickets: (await valueOf(page, 'Tickets').innerText()).trim(),
-    total: (await valueOf(page, 'Total').innerText()).trim(),
-    email: customer.email,
-  };
+  await form.setQuantity(quantity);
+  await form.fillCustomer(customer);
+   const booking = await form.confirm(customer);
+  created.push(booking.reference);
+  return booking;
 }
+// runs after every test, even a failed one, so no seats are left taken
+test.afterEach(async ({ page }) => {
+  for (const reference of created.splice(0)) {
+    await cancelBookingByReference(page, reference);
+  }
+});
 
 test('two bookings are reconciled by booking reference', async ({ page }) => {
-  const userEmail = process.env.EH_EMAIL;
-  const userPassword = process.env.EH_PASSWORD;
-  if (!userEmail || !userPassword) throw new Error('Set EH_EMAIL and EH_PASSWORD in .env');
+  const bookings = new BookingsPage(page);
 
-  await page.goto('/login');
-  await page.getByRole('textbox', { name: 'Email' }).fill(userEmail);
-  await page.getByRole('textbox', { name: 'Password' }).fill(userPassword);
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  await expect(page).not.toHaveURL(/\/login/);
+  await login(page);
 
   const first = await createBooking(page, 'World', 'Conference', 'Hyderabad', 'World Tech Summit', 1);
   expect(first.title).toBe('World Tech Summit');
@@ -72,27 +45,17 @@ test('two bookings are reconciled by booking reference', async ({ page }) => {
   expect(second.title).not.toBe(first.title);
   expect(second.tickets).toBe('2');
 
-//  console.log(first, second);
-  await page.getByTestId('nav-bookings').click();
- // await page.pause(); // temporary
-   // Check each card, found by booking reference only
+  console.log(first, second);
+  await bookings.open();
+
   for (const booking of [first, second]) {
-    const card = page.getByTestId('booking-card').filter({ hasText: booking.reference });
-    const ticketText = booking.tickets === '1' ? '1 ticket' : `${booking.tickets} tickets`;
-
-    await expect(card).toHaveCount(1);
-    await expect(card.getByText('confirmed', { exact: true })).toBeVisible();
-    await expect(card.getByRole('heading')).toHaveText(booking.title);
-    await expect(card).toContainText(ticketText);
-    await expect(card.getByText(booking.total, { exact: true })).toBeVisible();
+    await bookings.expectCard(booking);
   }
-  // First booking detail
-  await checkDetails(page, first, second);
-// Second booking detail
-  await page.getByTestId('nav-bookings').click();
-  await checkDetails(page, second, first);
 
-  // No mix-up: the first reference must not be on the second booking's page
-  await expect(page.getByText(first.reference)).toHaveCount(0);
- 
+  await bookings.openDetails(first.reference);
+  await bookings.expectDetails(first, second);
+
+  await bookings.open();
+  await bookings.openDetails(second.reference);
+  await bookings.expectDetails(second, first);
 });

@@ -1,5 +1,5 @@
 import { expect, Locator, Page } from '@playwright/test';
-
+import { ApiBooking } from './types';
 export function requireEnv(name: 'EH_EMAIL' | 'EH_PASSWORD'): string {
   const value = process.env[name];
   if (!value) throw new Error(`Set ${name} in .env`);
@@ -20,4 +20,21 @@ export async function login(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page).not.toHaveURL(/\/login/);
   await expect(page.getByTestId('nav-bookings')).toBeVisible();
+}
+const API = 'https://api.eventhub.rahulshettyacademy.com/api/';
+
+// cancels a booking through the API, using the token the app already saved after login
+export async function cancelBookingByReference(page: Page, reference: string): Promise<void> {
+  const token = await page.evaluate(() => localStorage.getItem('eventhub_token'));
+  if (!token) throw new Error('Not signed in: no eventhub_token in localStorage');
+  const headers = { Authorization: `Bearer ${token}` };
+
+  const lookup = await page.request.get(`${API}bookings/ref/${reference}`, { headers });
+  expect(lookup.ok(), `lookup of ${reference}`).toBeTruthy();
+  const raw = (await lookup.json()).data as ApiBooking | ApiBooking[];
+  const booking = Array.isArray(raw) ? raw.find((b) => b.bookingRef === reference) : raw;
+  if (!booking) throw new Error(`Booking ${reference} not found`);
+
+  const res = await page.request.delete(`${API}bookings/${booking.id}`, { headers });
+  expect(res.ok(), `cancel of ${reference}`).toBeTruthy();
 }

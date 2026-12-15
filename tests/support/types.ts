@@ -14,4 +14,19 @@ export interface ApiBooking {
   status: string;
   customerEmail: string;
   event: EventSummary;
+  
+}
+export interface Customer {
+  name: string;
+  email: string;
+  phone: string;
+}
+
+// what we read from the confirmation page and later compare on other pages
+export interface BookingRecord {
+  title: string;
+  reference: string;
+  tickets: string;
+  total: string;
+  email: string;
 }
