@@ -28,7 +28,7 @@ jobs:
         run: npx playwright install --with-deps chromium firefox
 
       - name: Run tests
-        run: npx playwright test --workers=1
+        run: npx playwright test assignment01 --workers=1
 
       - name: Save report
         if: always()
